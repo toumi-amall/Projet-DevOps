@@ -13,3 +13,8 @@ API Node.js/Express minimale (`/`, `/health`) servant de support à un pipeline 
 Format : `type(scope): message court` (impératif, minuscules)
 Types : `feat`, `fix`, `ci`, `docs`, `chore`, `refactor`
 Exemples : `feat(app): add /items route`, `ci(jenkins): add cleanup stage`
+
+## Pipelines Jenkins
+- `Jenkinsfile.pr` : build et smoke test sur chaque Pull Request
+- `Jenkinsfile.dev` : build complet sur push vers `dev`
+- `Jenkinsfile.release` : build versionné sur tag `vX.Y.Z` avec archivage des artefacts

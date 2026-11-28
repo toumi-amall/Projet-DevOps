@@ -1,0 +1,189 @@
+// Pipeline 1 - Build & Smoke on every Pull Request to dev
+// Works on Linux agents (sh) and Windows agents (bat).
+// Stages: Checkout > Setup > Build > Run (Docker) > Smoke Test > Archive Artifacts (+ Cleanup in post).
+// Build, Run and Smoke Test run in parallel, one cell per Node.js version (matrix).
+
+def NODE_VERSIONS = ['22', '24']   // keep in sync with the matrix axis below
+def results = [:]                  // status of every stage, used for the pipeline report
+
+// ---------- helpers ----------
+def run(String cmd) {
+  if (isUnix()) { sh cmd } else { bat cmd }
+}
+
+def runStatus(String cmd) {
+  if (isUnix()) { return sh(script: cmd, returnStatus: true) }
+  return bat(script: cmd, returnStatus: true)
+}
+
+def track(Map results, String name, Closure body) {
+  try {
+    body()
+    results[name] = 'PASSED'
+  } catch (err) {
+    results[name] = 'FAILED'
+    throw err
+  }
+}
+
+def label() { return "pr${env.CHANGE_ID ?: '0'}-${env.BUILD_NUMBER}" }
+
+def imageTag(String v)      { return "projet-devops:${label()}-node${v}" }
+def containerName(String v) { return "api-${label()}-node${v}" }
+
+def archiveAll(Map results, List versions) {
+  results['Archive Artifacts'] = results['Archive Artifacts'] ?: 'PASSED'
+  // container logs (kept as build logs)
+  for (v in versions) {
+    dir('reports') {
+      runStatus("docker logs ${containerName(v)} > container-node${v}.log 2>&1")
+    }
+  }
+  // pipeline report
+  def lines = []
+  lines << '=== PIPELINE REPORT ==='
+  lines << "Job:      ${env.JOB_NAME}"
+  lines << "Build:    #${env.BUILD_NUMBER}"
+  lines << "Ref:      ${env.TAG_NAME ?: (env.CHANGE_ID ? 'PR-' + env.CHANGE_ID : env.BRANCH_NAME)}"
+  lines << "Commit:   ${env.GIT_COMMIT ?: 'n/a'}"
+  lines << "URL:      ${env.BUILD_URL}"
+  lines << ''
+  lines << '--- Stage status ---'
+  for (k in results.keySet()) {
+    lines << "${k}: ${results[k]}"
+  }
+  lines << ''
+  lines << '--- Smoke test results ---'
+  for (v in versions) {
+    def f = "reports/smoke-node${v}.txt"
+    if (fileExists(f)) {
+      lines << "[node ${v}]"
+      lines << readFile(f).trim()
+    } else {
+      lines << "[node ${v}] no smoke result (stage not reached)"
+    }
+  }
+  writeFile file: 'reports/pipeline-report.txt', text: lines.join('\n') + '\n'
+  archiveArtifacts artifacts: 'reports/**,dist/**', allowEmptyArchive: true, fingerprint: true
+}
+
+// ---------- pipeline ----------
+pipeline {
+  agent any
+
+  options {
+    skipDefaultCheckout(true)
+    timestamps()
+    disableConcurrentBuilds()
+    timeout(time: 20, unit: 'MINUTES')
+  }
+
+  stages {
+
+    stage('Checkout') {
+      steps {
+        script {
+          track(results, 'Checkout') {
+            def scmVars = checkout scm
+            env.GIT_COMMIT = scmVars.GIT_COMMIT
+            echo "Ref: ${env.TAG_NAME ?: (env.CHANGE_ID ? 'PR-' + env.CHANGE_ID : env.BRANCH_NAME)} | commit: ${env.GIT_COMMIT}"
+          }
+        }
+      }
+    }
+
+    stage('Setup') {
+      steps {
+        script {
+          track(results, 'Setup') {
+            echo "PR ${env.CHANGE_ID ?: 'n/a'}: ${env.CHANGE_BRANCH ?: ''} -> ${env.CHANGE_TARGET ?: ''}"
+            run('docker --version')
+            writeFile file: 'reports/.keep', text: ''
+            echo "Image label: ${label()} | Node versions: ${NODE_VERSIONS}"
+          }
+        }
+      }
+    }
+
+    stage('Per Node version (parallel)') {
+      matrix {
+        axes {
+          axis {
+            name 'NODE_VERSION'
+            values '22', '24'
+          }
+        }
+        stages {
+
+          stage('Build') {
+            steps {
+              script {
+                def v = env.NODE_VERSION
+                track(results, "Build (node ${v})") {
+                  run("docker build --build-arg NODE_VERSION=${v} -t ${imageTag(v)} .")
+                }
+              }
+            }
+          }
+
+          stage('Run (Docker)') {
+            steps {
+              script {
+                def v = env.NODE_VERSION
+                track(results, "Run (node ${v})") {
+                  run("docker run -d --name ${containerName(v)} ${imageTag(v)}")
+                  sleep time: 5, unit: 'SECONDS'
+                  run("docker ps --filter name=${containerName(v)}")
+                }
+              }
+            }
+          }
+
+          stage('Smoke Test') {
+            steps {
+              script {
+                def v = env.NODE_VERSION
+                track(results, "Smoke Test (node ${v})") {
+                  def rc = 0
+                  dir('reports') {
+                    rc = runStatus("docker exec ${containerName(v)} node smoke.js > smoke-node${v}.txt 2>&1")
+                  }
+                  echo readFile("reports/smoke-node${v}.txt")
+                  if (rc != 0) {
+                    error("Smoke test FAILED on Node ${v}")
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    stage('Archive Artifacts') {
+      steps {
+        script {
+          // nothing extra for pull requests
+          archiveAll(results, NODE_VERSIONS)
+        }
+      }
+    }
+  }
+
+  post {
+    unsuccessful {
+      // failed, unstable or aborted build: still archive logs, smoke results and report
+      script { archiveAll(results, NODE_VERSIONS) }
+    }
+    cleanup {
+      // Cleanup: runs last, always, so the next build never hits a name clash
+      script {
+        for (v in NODE_VERSIONS) {
+          runStatus("docker rm -f ${containerName(v)}")
+          runStatus("docker rmi -f ${imageTag(v)}")
+        }
+        echo 'Cleanup done'
+      }
+    }
+  }
+}

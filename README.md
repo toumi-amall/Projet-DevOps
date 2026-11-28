@@ -1,6 +1,6 @@
 # DevOps Demo
 
-API Node.js/Express minimale (`/`, `/health`, `/items`) servant de support à un pipeline CI/CD (Git/GitHub, Jenkins, Docker).
+API Node.js/Express minimale (`/`, `/health`) servant de support à un pipeline CI/CD (Git/GitHub, Jenkins, Docker).
 
 ## Décisions techniques
 - Application : API Express (Node.js), port 3000

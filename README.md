@@ -4,7 +4,7 @@ API Node.js/Express minimale (`/`, `/health`, `/items`) servant de support à un
 
 ## Décisions techniques
 - Application : API Express (Node.js), port 3000
-- Runtimes testés : Node 18 et Node 20 (builds parallèles)
+- Runtimes testés : Node 22 et Node 24 (builds parallèles)
 - Image Docker : multi-stage, base `node:<version>-alpine`, utilisateur non-root
 - Branches : `main` (protégée), `dev`, `feature/*`
 - Versionning : tags `vX.Y.Z`

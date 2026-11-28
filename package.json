@@ -1,0 +1,14 @@
+{
+  "name": "devops-api",
+  "version": "1.0.0",
+  "description": "API used for the DevOps CI/CD project",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "test": "echo \"No unit tests, see smoke.js\" && exit 0"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}

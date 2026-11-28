@@ -28,7 +28,7 @@ def track(Map results, String name, Closure body) {
 
 def label() { return "pr${env.CHANGE_ID ?: '0'}-${env.BUILD_NUMBER}" }
 
-def imageTag(String v)      { return "devops-api:${label()}-node${v}" }
+def imageTag(String v)      { return "projet-devops:${label()}-node${v}" }
 def containerName(String v) { return "api-${label()}-node${v}" }
 
 def archiveAll(Map results, List versions) {
